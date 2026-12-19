@@ -22,7 +22,7 @@ export class AuthService implements OnModuleInit {
     const jwksUri = this.config.get<string>('CENTRAL_JWKS_URI');
     if (jwksUri) {
       this.jwks = createRemoteJWKSet(new URL(jwksUri));
-    } else if (this.isProduction()) {
+    } else if (this.isProduction() && !this.demoLoginEnabled()) {
       throw new Error('CENTRAL_JWKS_URI is required in production');
     } else {
       this.logger.warn('CENTRAL_JWKS_URI not set – using local HS256 dev tokens only');
@@ -31,6 +31,15 @@ export class AuthService implements OnModuleInit {
 
   private isProduction(): boolean {
     return this.config.get<string>('NODE_ENV') === 'production';
+  }
+
+  /**
+   * Explicit opt-in for demo deployments that run with NODE_ENV=production
+   * but have no central identity provider. NEVER enable on a real deployment
+   * holding real patient or donor data.
+   */
+  private demoLoginEnabled(): boolean {
+    return this.config.get<string>('DEMO_LOGIN_ENABLED') === 'true';
   }
 
   async verifyToken(token: string): Promise<CentralTokenClaims> {
@@ -43,7 +52,7 @@ export class AuthService implements OnModuleInit {
       return payload as unknown as CentralTokenClaims;
     }
 
-    if (this.isProduction()) {
+    if (this.isProduction() && !this.demoLoginEnabled()) {
       throw new UnauthorizedException('Identity provider not configured');
     }
 
@@ -61,7 +70,7 @@ export class AuthService implements OnModuleInit {
     name?: string;
     tenantId?: string;
   }): Promise<{ accessToken: string; expiresIn: number }> {
-    if (this.isProduction()) {
+    if (this.isProduction() && !this.demoLoginEnabled()) {
       throw new UnauthorizedException('Dev tokens are disabled');
     }
     const secret = this.config.get<string>('JWT_LOCAL_SECRET') || DEV_SECRET_FALLBACK;

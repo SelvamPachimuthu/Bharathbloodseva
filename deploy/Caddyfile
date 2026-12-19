@@ -1,0 +1,31 @@
+# Production Caddy reverse proxy for RaktaSetu.
+# DOMAIN is provided by the environment, e.g. 203.0.113.10.sslip.io or app.example.com.
+# Caddy obtains and renews the TLS certificate automatically.
+
+{$DOMAIN} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# REST API and Swagger
+	handle /api/* {
+		reverse_proxy api:4000
+	}
+
+	# Socket.IO (WebSocket upgrades are handled by reverse_proxy)
+	handle /socket.io/* {
+		reverse_proxy api:4000
+	}
+
+	# Next.js web application
+	handle {
+		reverse_proxy web:3000
+	}
+}

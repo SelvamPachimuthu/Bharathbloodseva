@@ -25,7 +25,7 @@ services:
       POSTGRES_PASSWORD: raktasetu
       POSTGRES_DB: raktasetu
     ports:
-      - "${POSTGRES_PORT:-5434}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
     volumes:
       - raktasetu_pg:/var/lib/postgresql/data
     healthcheck:
@@ -39,7 +39,7 @@ services:
     container_name: raktasetu-redis
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "${REDIS_PORT:-6380}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6380}:6379"
     volumes:
       - raktasetu_redis:/data
     healthcheck:
@@ -80,7 +80,7 @@ services:
     environment: *api-env
     command: ["node", "apps/api/dist/main.js"]
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -121,7 +121,7 @@ services:
     container_name: raktasetu-web
     profiles: ["full"]
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       api:
         condition: service_healthy

@@ -1,0 +1,43 @@
+# Production override for a single VPS behind Caddy (automatic HTTPS).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     --profile full up -d --build
+#
+# Requires DOMAIN in .env (or the environment). All app ports stay bound to
+# 127.0.0.1; only Caddy publishes 80/443.
+
+services:
+  api:
+    environment:
+      NODE_ENV: production
+      WEB_BASE_URL: https://${DOMAIN}
+      API_BASE_URL: https://${DOMAIN}
+      DEMO_LOGIN_ENABLED: ${DEMO_LOGIN_ENABLED:-true}
+
+  web:
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: https://${DOMAIN}/api/v1
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: raktasetu-caddy
+    profiles: ["full"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - web
+
+volumes:
+  caddy_data:
+  caddy_config:
