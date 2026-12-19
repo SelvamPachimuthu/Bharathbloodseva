@@ -1,0 +1,137 @@
+name: raktasetu
+
+x-api-build: &api-build
+  context: .
+  dockerfile: apps/api/Dockerfile
+
+# Shared environment for the API, worker, migration and seed containers.
+# Values from the root .env are loaded first; service-to-service URLs override
+# the host-machine URLs used for non-Docker development.
+x-api-env: &api-env
+  DATABASE_URL: postgresql://raktasetu:raktasetu@postgres:5432/raktasetu?schema=public
+  DIRECT_DATABASE_URL: postgresql://raktasetu:raktasetu@postgres:5432/raktasetu?schema=public
+  REDIS_URL: redis://redis:6379
+  WEB_BASE_URL: http://localhost:3000
+  API_BASE_URL: http://localhost:4000
+  PORT: 4000
+
+services:
+  # ── Infrastructure (default profile: `docker compose up -d`) ────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: raktasetu-postgres
+    environment:
+      POSTGRES_USER: raktasetu
+      POSTGRES_PASSWORD: raktasetu
+      POSTGRES_DB: raktasetu
+    ports:
+      - "${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - raktasetu_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U raktasetu -d raktasetu"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    container_name: raktasetu-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    volumes:
+      - raktasetu_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # ── Full stack (docker compose --profile full up -d --build) ─────────────
+  migrate:
+    build: *api-build
+    image: raktasetu-api:local
+    profiles: ["full"]
+    env_file: .env
+    environment: *api-env
+    command: ["npx", "prisma", "migrate", "deploy", "--schema", "packages/database/prisma/schema.prisma"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  seed:
+    build: *api-build
+    image: raktasetu-api:local
+    profiles: ["seed"]
+    env_file: .env
+    environment: *api-env
+    command: ["npm", "run", "seed", "--workspace", "@raktasetu/database"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    build: *api-build
+    image: raktasetu-api:local
+    container_name: raktasetu-api
+    profiles: ["full"]
+    env_file: .env
+    environment: *api-env
+    command: ["node", "apps/api/dist/main.js"]
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/api/v1/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    build: *api-build
+    image: raktasetu-api:local
+    container_name: raktasetu-worker
+    profiles: ["full"]
+    env_file: .env
+    environment: *api-env
+    command: ["node", "apps/api/dist/worker.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+    image: raktasetu-web:local
+    container_name: raktasetu-web
+    profiles: ["full"]
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000 >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+volumes:
+  raktasetu_pg:
+  raktasetu_redis:

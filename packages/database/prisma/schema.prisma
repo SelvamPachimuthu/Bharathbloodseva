@@ -1,0 +1,950 @@
+// RaktaSetu – Prisma schema
+// PostgreSQL 16. Multi-tenant with row-level security applied in sql/001_rls.sql.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Enums
+// ───────────────────────────────────────────────────────────────────────────
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  TRIAL
+  CANCELLED
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+  DELETED
+}
+
+enum Role {
+  SUPER_ADMIN
+  PLATFORM_ADMIN
+  BLOOD_BANK_OWNER
+  BLOOD_BANK_MANAGER
+  INVENTORY_STAFF
+  HOSPITAL_ADMIN
+  HOSPITAL_STAFF
+  CITY_ADMIN
+  DISTRICT_ADMIN
+  DONOR
+  PATIENT
+}
+
+enum MembershipScope {
+  TENANT
+  BLOOD_BANK
+  HOSPITAL
+  REGION
+}
+
+enum FacilityVerificationStatus {
+  PENDING
+  UNDER_REVIEW
+  VERIFIED
+  REJECTED
+  SUSPENDED
+}
+
+enum HospitalType {
+  GOVERNMENT
+  PRIVATE
+  TRUST
+  MUNICIPAL
+}
+
+enum BloodGroup {
+  A_POSITIVE
+  A_NEGATIVE
+  B_POSITIVE
+  B_NEGATIVE
+  AB_POSITIVE
+  AB_NEGATIVE
+  O_POSITIVE
+  O_NEGATIVE
+}
+
+enum BloodComponent {
+  WHOLE_BLOOD
+  PACKED_RED_CELLS
+  PLATELET_CONCENTRATE
+  PLATELET_APHERESIS
+  FRESH_FROZEN_PLASMA
+  PLASMA_APHERESIS
+  CRYOPRECIPITATE
+  WHITE_BLOOD_CELLS
+}
+
+enum UnitTestingStatus {
+  PENDING
+  TESTED_NON_REACTIVE
+  TESTED_REACTIVE
+  INCONCLUSIVE
+  QUARANTINED
+}
+
+enum UnitReleaseStatus {
+  QUARANTINED
+  RELEASED
+  DISCARDED
+}
+
+enum UnitStatus {
+  AVAILABLE
+  RESERVED
+  ISSUED
+  EXPIRED
+  DISCARDED
+}
+
+enum UnitEventType {
+  REGISTERED
+  TESTED
+  RELEASED
+  QUARANTINED
+  RESERVED
+  RESERVATION_CANCELLED
+  ISSUED
+  RETURNED
+  EXPIRED
+  DISCARDED
+  TRANSFERRED
+  ADJUSTED
+}
+
+enum ReservationTargetType {
+  EMERGENCY_REQUEST
+  HOSPITAL_REQUEST
+  PATIENT
+}
+
+enum ReservationStatus {
+  ACTIVE
+  FULFILLED
+  CANCELLED
+  EXPIRED
+}
+
+enum EmergencyRequesterType {
+  PATIENT
+  HOSPITAL_REPRESENTATIVE
+  PUBLIC_USER
+}
+
+enum EmergencyUrgency {
+  CRITICAL
+  URGENT
+  ROUTINE
+}
+
+enum EmergencyRequestStatus {
+  SUBMITTED
+  VERIFIED
+  SEARCHING
+  CONFIRMED
+  PARTIALLY_FULFILLED
+  FULFILLED
+  UNFULFILLED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+enum FacilityResponseStatus {
+  NOTIFIED
+  AVAILABLE
+  UNAVAILABLE
+  RESERVED
+  NO_RESPONSE
+}
+
+enum NotificationChannel {
+  IN_APP
+  PUSH
+  SMS
+  EMAIL
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+  READ
+}
+
+enum ConsentScope {
+  EMERGENCY_CONTACT
+  DONATION_HISTORY
+  RESEARCH
+  MARKETING
+}
+
+enum ConsentAction {
+  GRANTED
+  REVOKED
+}
+
+enum DonationStatus {
+  SCREENED
+  COLLECTED
+  COMPLETED
+  DEFERRED
+  REJECTED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+enum IntegrationType {
+  ERAKTKOSH
+  FCM
+  SMS
+  EMAIL
+  MAPS
+  CENTRAL_BILLING
+}
+
+enum IntegrationStatus {
+  DISCONNECTED
+  PENDING_AUTHORIZATION
+  CONNECTED
+  ERROR
+  DISABLED
+}
+
+enum EmergencyEventType {
+  SUBMITTED
+  VERIFIED
+  REJECTED
+  SEARCH_STARTED
+  FACILITY_NOTIFIED
+  FACILITY_CONFIRMED
+  FACILITY_DECLINED
+  RESERVATION_CREATED
+  PARTIAL_ISSUED
+  FULFILLED
+  CANCELLED
+  EXPIRED
+  UNFULFILLED
+  NOTE
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Central SaaS integration
+// ───────────────────────────────────────────────────────────────────────────
+
+model Tenant {
+  id             String       @id @default(uuid())
+  centralTenantId String      @unique
+  name           String
+  slug           String       @unique
+  status         TenantStatus @default(ACTIVE)
+  productSlug    String       @default("raktasetu")
+  settings       Json?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  memberships       Membership[]
+  bloodBanks        BloodBank[]
+  hospitals         Hospital[]
+  subscriptions     Subscription[]
+  auditLogs         AuditLog[]
+  integrationLinks  IntegrationConnection[]
+  billingEvents     BillingEvent[]
+
+  @@index([status])
+  @@map("tenants")
+}
+
+model User {
+  id            String     @id @default(uuid())
+  centralUserId String     @unique
+  email         String?    @unique
+  phone         String?    @unique
+  fullName      String
+  status        UserStatus @default(ACTIVE)
+  locale        String     @default("en-IN")
+  avatarUrl     String?
+  lastLoginAt   DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  memberships        Membership[]
+  donorProfile       DonorProfile?
+  emergencyRequests  EmergencyRequest[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  reservations       Reservation[]
+  issuances          Issuance[]
+  deviceTokens       DeviceToken[]
+
+  @@index([status])
+  @@map("users")
+}
+
+model DeviceToken {
+  id         String   @id @default(uuid())
+  userId     String
+  token      String   @unique
+  platform   String   @default("android")
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+model Membership {
+  id         String          @id @default(uuid())
+  tenantId   String
+  userId     String
+  role       Role
+  scope      MembershipScope @default(TENANT)
+  facilityId String?
+  regionCityId String?
+  regionDistrictId String?
+  isActive   Boolean         @default(true)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId, role, scope, facilityId, regionCityId, regionDistrictId])
+  @@index([userId])
+  @@index([tenantId, role])
+  @@index([facilityId])
+  @@map("memberships")
+}
+
+model BillingEvent {
+  id           String    @id @default(uuid())
+  tenantId     String?
+  externalId   String    @unique
+  type         String
+  payload      Json
+  processedAt  DateTime?
+  errorMessage String?
+  createdAt    DateTime  @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([processedAt])
+  @@map("billing_events")
+}
+
+model SubscriptionPlan {
+  id           String   @id @default(uuid())
+  code         String   @unique
+  name         String
+  description  String?
+  priceMonthly Decimal  @db.Decimal(12, 2)
+  priceYearly  Decimal  @db.Decimal(12, 2)
+  currency     String   @default("INR")
+  features     Json
+  limits       Json
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+  @@map("subscription_plans")
+}
+
+model Subscription {
+  id                     String             @id @default(uuid())
+  tenantId               String
+  planId                 String
+  status                 SubscriptionStatus @default(TRIALING)
+  externalSubscriptionId String?            @unique
+  currentPeriodStart     DateTime?
+  currentPeriodEnd       DateTime?
+  trialEndsAt            DateTime?
+  cancelAtPeriodEnd      Boolean            @default(false)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([tenantId, status])
+  @@map("subscriptions")
+}
+
+model IntegrationConnection {
+  id         String            @id @default(uuid())
+  tenantId   String?
+  type       IntegrationType
+  status     IntegrationStatus @default(DISCONNECTED)
+  config     Json?
+  lastSyncAt DateTime?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, type])
+  @@map("integration_connections")
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Geography
+// ───────────────────────────────────────────────────────────────────────────
+
+model RegionState {
+  id        String   @id @default(uuid())
+  name      String
+  code      String   @unique
+  createdAt DateTime @default(now())
+
+  districts RegionDistrict[]
+
+  @@map("region_states")
+}
+
+model RegionDistrict {
+  id      String @id @default(uuid())
+  stateId String
+  name    String
+  code    String?
+
+  state  RegionState    @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  cities RegionCity[]
+
+  @@unique([stateId, name])
+  @@index([stateId])
+  @@map("region_districts")
+}
+
+model RegionCity {
+  id         String  @id @default(uuid())
+  districtId String
+  name       String
+  slug       String  @unique
+  latitude   Decimal? @db.Decimal(9, 6)
+  longitude  Decimal? @db.Decimal(9, 6)
+  isActive   Boolean @default(true)
+
+  district  RegionDistrict  @relation(fields: [districtId], references: [id], onDelete: Cascade)
+  pinCodes  PinCode[]
+  bloodBanks BloodBank[]
+  hospitals Hospital[]
+  donors    DonorProfile[]
+  emergencyRequests EmergencyRequest[]
+
+  @@index([districtId])
+  @@index([name])
+  @@map("region_cities")
+}
+
+model PinCode {
+  id     String @id @default(uuid())
+  code   String
+  cityId String
+
+  city RegionCity @relation(fields: [cityId], references: [id], onDelete: Cascade)
+
+  @@unique([code, cityId])
+  @@index([code])
+  @@map("pin_codes")
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Facilities
+// ───────────────────────────────────────────────────────────────────────────
+
+model BloodBank {
+  id                 String                    @id @default(uuid())
+  tenantId           String
+  name               String
+  slug               String                    @unique
+  registrationNumber String                    @unique
+  licenseNumber      String
+  licenseExpiry      DateTime?
+  ownerUserId        String?
+  cityId             String
+  pinCode            String
+  addressLine        String
+  latitude           Decimal?                  @db.Decimal(9, 6)
+  longitude          Decimal?                  @db.Decimal(9, 6)
+  phone              String
+  emergencyPhone     String?
+  email              String
+  website            String?
+  operatingHours     String?
+  services           BloodComponent[]
+  verificationStatus FacilityVerificationStatus @default(PENDING)
+  verifiedAt         DateTime?
+  verifiedByUserId   String?
+  rejectionReason    String?
+  dataFreshnessAt    DateTime?
+  isActive           Boolean                   @default(true)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  city         RegionCity      @relation(fields: [cityId], references: [id])
+  units        BloodUnit[]
+  batches      BloodBatch[]
+  donations    Donation[]
+  responses    FacilityResponse[]
+  snapshots    InventorySnapshot[]
+  thresholds   StockThreshold[]
+
+  @@index([tenantId])
+  @@index([cityId, verificationStatus])
+  @@index([pinCode])
+  @@index([verificationStatus])
+  @@map("blood_banks")
+}
+
+model StockThreshold {
+  id           String         @id @default(uuid())
+  tenantId     String
+  facilityId   String
+  bloodGroup   BloodGroup
+  component    BloodComponent
+  minimumUnits Int            @default(5)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  facility BloodBank @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+
+  @@unique([facilityId, bloodGroup, component])
+  @@index([tenantId])
+  @@map("stock_thresholds")
+}
+
+model Hospital {
+  id                 String                    @id @default(uuid())
+  tenantId           String
+  name               String
+  slug               String                    @unique
+  registrationNumber String                    @unique
+  type               HospitalType
+  ownerUserId        String?
+  cityId             String
+  pinCode            String
+  addressLine        String
+  latitude           Decimal?                  @db.Decimal(9, 6)
+  longitude          Decimal?                  @db.Decimal(9, 6)
+  phone              String
+  email              String
+  website            String?
+  hasBloodStorage   Boolean                   @default(false)
+  beds               Int?
+  verificationStatus FacilityVerificationStatus @default(PENDING)
+  verifiedAt         DateTime?
+  verifiedByUserId   String?
+  rejectionReason    String?
+  dataFreshnessAt    DateTime?
+  isActive           Boolean                   @default(true)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  city         RegionCity        @relation(fields: [cityId], references: [id])
+  emergencyRequests EmergencyRequest[]
+  issuances    Issuance[]
+  stockUnits   HospitalStockUnit[]
+  responses    FacilityResponse[]
+
+  @@index([tenantId])
+  @@index([cityId, verificationStatus])
+  @@index([verificationStatus])
+  @@map("hospitals")
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Donors
+// ───────────────────────────────────────────────────────────────────────────
+
+model DonorProfile {
+  id                   String    @id @default(uuid())
+  userId               String    @unique
+  bloodGroup           BloodGroup
+  dateOfBirth          DateTime
+  gender               String
+  weightKg             Decimal?  @db.Decimal(5, 2)
+  cityId               String?
+  pinCode              String?
+  lastDonationAt       DateTime?
+  nextEligibleAt       DateTime?
+  totalDonations       Int       @default(0)
+  isEligible           Boolean   @default(true)
+  emergencyContactable Boolean   @default(false)
+  medicalNotesEnc      String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  city       RegionCity?        @relation(fields: [cityId], references: [id])
+  donations  Donation[]
+  consents   DonorConsentEvent[]
+
+  @@index([bloodGroup, cityId])
+  @@index([isEligible, emergencyContactable])
+  @@map("donor_profiles")
+}
+
+model DonorConsentEvent {
+  id          String        @id @default(uuid())
+  donorId     String
+  scope       ConsentScope
+  action      ConsentAction
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime      @default(now())
+
+  donor DonorProfile @relation(fields: [donorId], references: [id], onDelete: Cascade)
+
+  @@index([donorId, scope, createdAt])
+  @@map("donor_consent_events")
+}
+
+model Donation {
+  id              String         @id @default(uuid())
+  tenantId        String
+  facilityId      String
+  donorId         String
+  bloodGroup      BloodGroup
+  component       BloodComponent
+  status          DonationStatus @default(COLLECTED)
+  volumeMl        Int            @default(450)
+  donatedAt       DateTime
+  collectionStaffId String?
+  notes           String?
+  createdAt       DateTime       @default(now())
+
+  facility BloodBank     @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  donor    DonorProfile  @relation(fields: [donorId], references: [id])
+  units    BloodUnit[]
+
+  @@index([donorId, donatedAt])
+  @@index([facilityId, donatedAt])
+  @@map("donations")
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Inventory
+// ───────────────────────────────────────────────────────────────────────────
+
+model BloodBatch {
+  id          String    @id @default(uuid())
+  tenantId    String
+  facilityId  String
+  batchNumber String
+  driveName   String?
+  collectedAt DateTime
+  notes       String?
+  createdByUserId String?
+  createdAt   DateTime  @default(now())
+
+  facility BloodBank  @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  units    BloodUnit[]
+
+  @@unique([facilityId, batchNumber])
+  @@index([tenantId])
+  @@map("blood_batches")
+}
+
+model BloodUnit {
+  id              String            @id @default(uuid())
+  tenantId        String
+  uniqueUnitId    String            @unique
+  facilityId      String
+  batchId         String?
+  donationId      String?
+  bloodGroup      BloodGroup
+  component       BloodComponent
+  collectionDate  DateTime
+  expiryDate      DateTime
+  testingStatus   UnitTestingStatus @default(PENDING)
+  testedAt        DateTime?
+  releaseStatus   UnitReleaseStatus @default(QUARANTINED)
+  releasedAt      DateTime?
+  status          UnitStatus        @default(AVAILABLE)
+  storageLocation String?
+  version         Int               @default(0)
+  notes           String?
+  createdByUserId String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  facility    BloodBank       @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  batch       BloodBatch?     @relation(fields: [batchId], references: [id])
+  donation    Donation?       @relation(fields: [donationId], references: [id])
+  reservations Reservation[]
+  issuances   Issuance[]
+  events      UnitEvent[]
+  hospitalStock HospitalStockUnit?
+
+  @@index([tenantId])
+  @@index([facilityId, status])
+  @@index([bloodGroup, component, status])
+  @@index([expiryDate, status])
+  @@index([releaseStatus, testingStatus])
+  @@map("blood_units")
+}
+
+model UnitEvent {
+  id          String        @id @default(uuid())
+  unitId      String
+  eventType   UnitEventType
+  fromStatus  String?
+  toStatus    String?
+  actorUserId String?
+  reason      String?
+  metadata    Json?
+  createdAt   DateTime      @default(now())
+
+  unit BloodUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@index([unitId, createdAt])
+  @@map("unit_events")
+}
+
+model Reservation {
+  id            String                @id @default(uuid())
+  tenantId      String
+  unitId        String
+  emergencyRequestId String?
+  targetType    ReservationTargetType
+  hospitalId    String?
+  reservedByUserId String?
+  status        ReservationStatus     @default(ACTIVE)
+  expiresAt     DateTime
+  notes         String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  unit             BloodUnit              @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  emergencyRequest EmergencyRequest?      @relation(fields: [emergencyRequestId], references: [id], onDelete: SetNull)
+  reservedBy       User?                  @relation(fields: [reservedByUserId], references: [id])
+  issuance         Issuance?
+
+  @@index([tenantId, status])
+  @@index([unitId, status])
+  @@index([emergencyRequestId])
+  @@index([expiresAt, status])
+  @@map("reservations")
+}
+
+model Issuance {
+  id                       String   @id @default(uuid())
+  tenantId                 String
+  unitId                   String
+  reservationId            String?  @unique
+  hospitalId               String?
+  issuedToReferenceEnc     String?
+  issuedByUserId           String?
+  issuedAt                 DateTime @default(now())
+  externalCrossMatchRef    String?
+  notes                    String?
+  createdAt                DateTime @default(now())
+
+  unit        BloodUnit       @relation(fields: [unitId], references: [id])
+  reservation Reservation?    @relation(fields: [reservationId], references: [id])
+  hospital    Hospital?       @relation(fields: [hospitalId], references: [id])
+  issuedBy    User?           @relation(fields: [issuedByUserId], references: [id])
+  hospitalStock HospitalStockUnit?
+
+  @@index([tenantId, issuedAt])
+  @@index([hospitalId])
+  @@map("issuances")
+}
+
+model HospitalStockUnit {
+  id          String     @id @default(uuid())
+  hospitalId  String
+  unitId      String     @unique
+  issuanceId  String     @unique
+  receivedAt  DateTime   @default(now())
+  status      UnitStatus @default(AVAILABLE)
+  notes       String?
+
+  hospital Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  unit     BloodUnit @relation(fields: [unitId], references: [id])
+  issuance Issuance  @relation(fields: [issuanceId], references: [id])
+
+  @@index([hospitalId, status])
+  @@map("hospital_stock_units")
+}
+
+model InventorySnapshot {
+  id             String       @id @default(uuid())
+  tenantId       String
+  facilityId     String
+  cityId         String
+  bloodGroup     BloodGroup
+  component      BloodComponent
+  availableUnits Int
+  reservedUnits  Int
+  expiringIn7Days Int
+  capturedAt     DateTime     @default(now())
+
+  facility BloodBank @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, capturedAt])
+  @@index([cityId, bloodGroup, component, capturedAt])
+  @@index([facilityId, capturedAt])
+  @@map("inventory_snapshots")
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Emergency requests
+// ───────────────────────────────────────────────────────────────────────────
+
+model EmergencyRequest {
+  id                    String                 @id @default(uuid())
+  tenantId              String
+  requestNumber         String                 @unique
+  requesterUserId       String
+  requesterType         EmergencyRequesterType
+  hospitalId            String?
+  patientNameEnc        String
+  patientAge            Int?
+  patientGender         String?
+  bloodGroup            BloodGroup
+  component             BloodComponent
+  unitsRequired         Int
+  fulfilledUnits        Int                    @default(0)
+  urgency               EmergencyUrgency
+  cityId                String
+  pinCode               String?
+  contactPhoneEnc       String
+  clinicalNotesEnc      String?
+  supportingDocumentKey String?
+  status                EmergencyRequestStatus @default(SUBMITTED)
+  verifiedAt            DateTime?
+  verifiedByUserId      String?
+  slaDueAt              DateTime?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  closedAt              DateTime?
+
+  requester User                 @relation(fields: [requesterUserId], references: [id])
+  hospital  Hospital?            @relation(fields: [hospitalId], references: [id])
+  city      RegionCity           @relation(fields: [cityId], references: [id])
+  responses FacilityResponse[]
+  reservations Reservation[]
+  events    EmergencyRequestEvent[]
+
+  @@index([tenantId, status])
+  @@index([cityId, bloodGroup, status])
+  @@index([requesterUserId])
+  @@index([urgency, status])
+  @@map("emergency_requests")
+}
+
+model FacilityResponse {
+  id                String                 @id @default(uuid())
+  tenantId          String
+  requestId         String
+  facilityId        String
+  hospitalId        String?
+  status            FacilityResponseStatus @default(NOTIFIED)
+  unitsConfirmed    Int                    @default(0)
+  respondedByUserId String?
+  respondedAt       DateTime?
+  reservationId     String?
+  notes             String?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  request  EmergencyRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  facility BloodBank        @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  hospital Hospital?        @relation(fields: [hospitalId], references: [id])
+
+  @@unique([requestId, facilityId])
+  @@index([tenantId, status])
+  @@map("facility_responses")
+}
+
+model EmergencyRequestEvent {
+  id          String             @id @default(uuid())
+  requestId   String
+  eventType   EmergencyEventType
+  fromStatus  String?
+  toStatus    String?
+  actorUserId String?
+  notes       String?
+  metadata    Json?
+  createdAt   DateTime           @default(now())
+
+  request EmergencyRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt])
+  @@map("emergency_request_events")
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Notifications & audit
+// ───────────────────────────────────────────────────────────────────────────
+
+model Notification {
+  id          String             @id @default(uuid())
+  tenantId    String?
+  userId      String
+  channel     NotificationChannel
+  status      NotificationStatus @default(QUEUED)
+  title       String
+  body        String
+  metadata    Json?
+  providerRef String?
+  sentAt      DateTime?
+  readAt      DateTime?
+  createdAt   DateTime           @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([status, channel])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  tenantId    String?
+  actorUserId String?
+  action      String
+  entityType  String
+  entityId    String?
+  before      Json?
+  after       Json?
+  ipAddress   String?
+  userAgent   String?
+  requestId   String?
+  prevHash    String?
+  hash        String
+  createdAt   DateTime @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  actor  User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
+  @@map("audit_logs")
+}

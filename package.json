@@ -1,0 +1,28 @@
+{
+  "name": "raktasetu",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Blood bank management and emergency blood availability platform",
+  "workspaces": [
+    "apps/api",
+    "apps/web",
+    "packages/database",
+    "packages/shared"
+  ],
+  "scripts": {
+    "postinstall": "npm run build --workspace @raktasetu/shared",
+    "build:shared": "npm run build --workspace @raktasetu/shared",
+    "dev:api": "npm run build:shared && npm run start:dev --workspace @raktasetu/api",
+    "dev:web": "npm run build:shared && npm run dev --workspace @raktasetu/web",
+    "build": "npm run build:shared && npm run build --workspace @raktasetu/api && npm run build --workspace @raktasetu/web",
+    "test": "npm run test --workspace @raktasetu/api",
+    "lint": "npm run lint --workspaces --if-present",
+    "db:generate": "npm run generate --workspace @raktasetu/database",
+    "db:migrate": "npm run migrate --workspace @raktasetu/database",
+    "db:seed": "npm run seed --workspace @raktasetu/database",
+    "db:studio": "npm run studio --workspace @raktasetu/database"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
